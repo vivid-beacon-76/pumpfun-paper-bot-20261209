@@ -86,16 +86,20 @@ class PaperBot:
         return order
 
     def note_fills(self, batch):
+        held = batch_state_positions(batch)
         for fill in batch["fills"]:
             mint = fill["mint"]
-            if fill["status"] != "filled":
-                continue
             if fill["side"] == "buy":
-                self.fill_slot[mint] = fill["slot"]
+                if fill["status"] == "filled":
+                    self.fill_slot[mint] = fill["slot"]
             elif fill["side"] == "sell":
+                # A rejected or failed sell must free the exit guard too, or the
+                # position could never be sold again; a filled one also clears
+                # its peak tracking once the account no longer holds it.
                 self.selling.discard(mint)
-                if mint not in batch_state_positions(batch):
+                if fill["status"] == "filled" and mint not in held:
                     self.best_value.pop(mint, None)
+                    assert mint not in self.selling
 
     def exit_value(self, state, mint, tokens):
         curve = state.curves.get(mint)
